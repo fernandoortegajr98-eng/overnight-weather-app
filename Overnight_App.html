@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Overnight Weather Pro</title>
+
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0f172a">
+
+  <style>
+    body {
+      font-family: 'Courier New', Courier, monospace;
+      background: #000000;
+      color: #00ff55;
+      padding: 20px;
+      text-shadow: 0 0 4px #00ff55;
+    }
+
+    .header {
+      text-align: center;
+      margin-bottom: 20px;
+      border-bottom: 1px solid #00ff55;
+      padding-bottom: 12px;
+    }
+
+    .header h1 {
+      margin: 0;
+      letter-spacing: 2px;
+    }
+
+    .header p {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 5px;
+    }
+
+    .day {
+      position: relative;
+      margin: 15px 0;
+      padding: 15px;
+      border-radius: 8px;
+      background: rgba(0, 0, 0, 0.65);
+      border: 1px solid #00ff55;
+      overflow: hidden;
+      box-shadow: 0 0 12px rgba(0, 255, 85, 0.3);
+    }
+
+    /* ❄️ Cold background effect - Disabled */
+    .cold-bg::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: none;
+      opacity: 0.25;
+      z-index: 0;
+    }
+
+    .cold-bg::before {
+      background-size: cover;
+      background-attachment: fixed;
+    }
+
+    .day-content {
+      position: relative;
+      z-index: 1;
+    }
+
+    .bar-container {
+      width: 100%;
+      height: 10px;
+      background: #334155;
+      border-radius: 5px;
+      margin-top: 10px;
+    }
+
+    .bar {
+      height: 10px;
+      border-radius: 5px;
+      background: linear-gradient(to right, #3b82f6, #22c55e, #f97316);
+    }
+
+    .alert {
+      color: #f87171;
+      font-weight: bold;
+    }
+
+    .good {
+      color: #4ade80;
+    }
+
+    .temp-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .mini-gif {
+      width: 40px;
+      height: 40px;
+      border-radius: 6px;
+      object-fit: cover;
+    }
+
+    .mini-gif.fallback {
+      font-size: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="header">
+  <h1>🌙 OVERNIGHT CREW WEATHER APP</h1>
+  <p>Made by Fernando Ortega Jr</p>
+  <p style="font-size: 14px; color: #cbd5e1; margin-top: 10px; max-width: 500px; margin-left: auto; margin-right: auto;">
+    Check overnight weather forecasts (10 PM - 8 AM) with personalized clothing recommendations and alerts for rain and wind. Stay prepared for your night shift!
+  </p>
+</div>
+
+<button onclick="enableNotifications()">🔔 Enable Notifications</button>
+
+<div id="weekly"></div>
+
+<script>
+// Asset cache and fallback system
+const assetCache = {};
+const gifUrl = "../overnight-weather/cold-snow.gif";
+
+// Preload and verify GIF exists
+async function preloadGif() {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      assetCache.gifAvailable = true;
+      console.log("✅ GIF loaded successfully:", gifUrl);
+      resolve(true);
+    };
+    img.onerror = () => {
+      assetCache.gifAvailable = false;
+      console.error("❌ GIF failed to load from:", gifUrl);
+      console.warn("⚠️ Using fallback emojis instead");
+      resolve(false);
+    };
+    console.log("🔍 Attempting to load GIF from:", gifUrl);
+    img.src = gifUrl;
+  });
+}
+
+// Create GIF element with fallback
+function createGifElement(isCold) {
+  if (!isCold) return '';
+  
+  if (assetCache.gifAvailable) {
+    return '<img src="../overnight-weather/cold-snow.gif" class="mini-gif" alt="Cold weather indicator" onerror="this.style.display=\'none\'">';
+  } else {
+    // Fallback to styled emoji
+    return '<span class="mini-gif fallback" title="Cold and snowy">❄️</span>';
+  }
+}
+
+// Helper function to convert wind direction degrees to compass
+function getWindDirection(degrees) {
+  const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  const ix = Math.round(((degrees + 11.25) % 360) / 22.5);
+  return dirs[ix % 16];
+}
+
+async function loadWeather() {
+  try {
+    const res = await fetch(
+      "https://api.open-meteo.com/v1/forecast?latitude=37.95&longitude=-121.29&hourly=temperature_2m,apparent_temperature,precipitation,wind_speed_10m,wind_direction_10m,relative_humidity_2m,cloud_cover&temperature_unit=fahrenheit&timezone=America/Los_Angeles"
+    );
+
+    if (!res.ok) throw new Error(`Weather API error: ${res.status}`);
+    
+    const data = await res.json();
+
+    const times = data.hourly.time;
+    const temps = data.hourly.temperature_2m;
+    const feelsLike = data.hourly.apparent_temperature;
+    const rain = data.hourly.precipitation;
+    const wind = data.hourly.wind_speed_10m;
+    const windDir = data.hourly.wind_direction_10m;
+    const humidity = data.hourly.relative_humidity_2m;
+    const cloudCover = data.hourly.cloud_cover;
+
+    const container = document.getElementById("weekly");
+    container.innerHTML = "";
+
+    // Add last updated time
+    const updateTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+    const updateDiv = document.createElement("div");
+    updateDiv.style.cssText = "text-align: center; font-size: 12px; color: #64748b; margin-bottom: 15px;";
+    updateDiv.textContent = `Last updated: ${updateTime}`;
+    container.appendChild(updateDiv);
+
+    let days = {};
+
+    for (let i = 0; i < times.length; i++) {
+      const date = new Date(times[i]);
+      const hour = date.getHours();
+      const day = date.toDateString();
+
+      if (hour >= 22 || hour <= 8) {
+        if (!days[day]) {
+          days[day] = { temps: [], feelsLike: [], rain: [], wind: [], windDir: [], humidity: [], cloudCover: [] };
+        }
+
+        days[day].temps.push(temps[i]);
+        days[day].feelsLike.push(feelsLike[i]);
+        days[day].rain.push(rain[i]);
+        days[day].wind.push(wind[i]);
+        days[day].windDir.push(windDir[i]);
+        days[day].humidity.push(humidity[i]);
+        days[day].cloudCover.push(cloudCover[i]);
+      }
+    }
+
+    Object.keys(days).slice(0, 7).forEach(day => {
+      const d = days[day];
+
+      const minTemp = Math.min(...d.temps);
+      const minFeelsLike = Math.min(...d.feelsLike);
+      const maxRain = Math.max(...d.rain);
+      const maxWind = Math.max(...d.wind);
+      const avgHumidity = Math.round(d.humidity.reduce((a, b) => a + b, 0) / d.humidity.length);
+      const avgCloudCover = Math.round(d.cloudCover.reduce((a, b) => a + b, 0) / d.cloudCover.length);
+
+      let advice = "";
+      if (minTemp < 45) advice = "Heavy jacket 🧥 & gloves - bundle up";
+      else if (minTemp < 55) advice = "Jacket & gloves - bundle up";
+      else if (minTemp < 65) advice = "Hoodie";
+      else advice = "Light clothes";
+
+      let alerts = [];
+      if (maxRain > 0.1) alerts.push("🌧 Heavy rain");
+      if (maxWind > 15) alerts.push("💨 Severe wind");
+      if (minFeelsLike < 32) alerts.push("❄️ Frost risk");
+      if (minTemp < 32) alerts.push("⛈️ Freezing temps");
+      if (avgCloudCover > 80) alerts.push("☁️ Overcast");
+
+      const minRange = 60;
+      const maxRange = 90;
+      let percent = ((minTemp - minRange) / (maxRange - minRange)) * 100;
+      percent = Math.max(0, Math.min(100, percent));
+
+      const isCold = minTemp < 60;
+
+      const div = document.createElement("div");
+      div.className = "day " + (isCold ? "cold-bg" : "");
+
+      const gifElement = createGifElement(isCold);
+
+      div.innerHTML = `
+        <div class="day-content">
+          <h3>${day}</h3>
+
+          <div class="temp-row">
+            <p>🌡 ${minTemp.toFixed(1)}°F (feels ${minFeelsLike.toFixed(1)}°F) → ${advice}</p>
+            ${gifElement}
+          </div>
+
+          <div class="bar-container">
+            <div class="bar" style="width:${percent}%"></div>
+          </div>
+
+          <div style="font-size: 13px; color: #cbd5e1; margin-top: 8px;">
+            <p style="margin: 4px 0;">💨 Wind: ${maxWind.toFixed(0)} mph | 💧 Humidity: ${avgHumidity}% | ☁️ Cloud: ${avgCloudCover}%</p>
+          </div>
+
+          <p class="${alerts.length ? 'alert' : 'good'}">
+            ${alerts.length ? alerts.join(" | ") : "✅ All clear"}
+          </p>
+        </div>
+      `;
+
+      container.appendChild(div);
+    });
+  } catch (error) {
+    console.error("❌ Error loading weather:", error);
+    const container = document.getElementById("weekly");
+    container.innerHTML = '<p style="color: #f87171;">Failed to load weather data. Please refresh.</p>';
+  }
+}
+
+// 🔔 Notifications
+function enableNotifications() {
+  Notification.requestPermission().then(permission => {
+    if (permission === "granted") {
+      alert("Notifications enabled!");
+      setInterval(checkNotification, 60000);
+    }
+  });
+}
+
+function checkNotification() {
+  const now = new Date();
+
+  if (now.getHours() === 21 && now.getMinutes() === 0) {
+    new Notification("Overnight Weather Alert", {
+      body: "Check tonight’s weather 🌙"
+    });
+  }
+}
+
+// Preload GIF on startup, then load weather
+preloadGif().then(() => {
+  loadWeather();
+});
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(err => {
+    console.warn("Service Worker registration failed:", err);
+  });
+}
+</script>
+
+</body>
+</html>
